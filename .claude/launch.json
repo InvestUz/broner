@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "broner",
+      "runtimeExecutable": "C:\\Users\\inves\\AppData\\Local\\Microsoft\\WinGet\\Packages\\PHP.PHP.8.4_Microsoft.Winget.Source_8wekyb3d8bbwe\\php.exe",
+      "runtimeArgs": ["artisan", "serve", "--host=localhost", "--port=8000"],
+      "port": 8000
+    }
+  ]
+}
