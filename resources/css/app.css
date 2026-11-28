@@ -1270,6 +1270,69 @@
         }
     }
 
+    /* A notice that drops into the product picture on the start page. */
+    .mock-toast {
+        position: absolute;
+        top: 3rem;
+        right: 1rem;
+        z-index: 3;
+        display: flex;
+        align-items: center;
+        gap: 0.625rem;
+        padding: 0.625rem 0.875rem 0.625rem 0.625rem;
+        border-radius: var(--radius-panel);
+        border: 1px solid var(--color-line);
+        background: var(--color-surface);
+        font-size: 0.8125rem;
+        box-shadow: 0 14px 30px -12px color-mix(in srgb, #1b1c1a 30%, transparent);
+    }
+
+    .mock-toast .icon {
+        width: 0.875rem;
+        height: 0.875rem;
+    }
+
+    .hero-3d canvas {
+        opacity: 0;
+        transition: opacity 1200ms var(--ease-enter);
+    }
+
+    .hero-3d[data-ready] canvas {
+        opacity: 1;
+    }
+
+    /* A soft light that follows the pointer across a card. */
+    .spot {
+        position: relative;
+        isolation: isolate;
+    }
+
+    .spot::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        border-radius: inherit;
+        background: radial-gradient(280px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--color-brand) 13%, transparent), transparent 70%);
+        opacity: 0;
+        transition: opacity 240ms var(--ease);
+        pointer-events: none;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        .spot:hover::before {
+            opacity: 1;
+        }
+    }
+
+    .status-mark {
+        position: relative;
+    }
+
+    .word {
+        display: inline-block;
+    }
+
     /* ---- Hero: enters once, about a second, never on scroll ---- */
     @media (prefers-reduced-motion: no-preference) {
         [data-enter] h1 {
@@ -1291,6 +1354,286 @@
         [data-enter] [data-enter-visual] {
             animation: enter-settle 1100ms var(--ease-enter) both;
         }
+    }
+
+    /* ---- Motion: content arrives, choices answer the tap, figures count up ---- */
+    @media (prefers-reduced-motion: no-preference) {
+        [data-enter] h1:has(.word) {
+            animation: none;
+        }
+
+        .word {
+            animation: word-rise 900ms var(--ease-enter) both;
+            animation-delay: calc(var(--i) * 60ms + 80ms);
+        }
+
+        .js-motion [data-reveal] {
+            opacity: 0;
+            transform: translateY(22px);
+            transition:
+                opacity 800ms var(--ease-enter),
+                transform 800ms var(--ease-enter);
+            transition-delay: calc(var(--d, 0) * 80ms);
+        }
+
+        .js-motion [data-reveal].is-in {
+            opacity: 1;
+            transform: none;
+        }
+
+        .mock-window .cal-event {
+            animation: pop-in 520ms var(--ease-enter) both;
+            animation-delay: calc(650ms + var(--i, 0) * 70ms);
+        }
+
+        .mock-window .mock-new {
+            animation:
+                new-event 700ms var(--ease-enter) 3300ms both,
+                ring 1400ms var(--ease) 3500ms 2;
+        }
+
+        .mock-toast {
+            animation:
+                toast-in 600ms var(--ease-enter) 2900ms both,
+                toast-out 500ms var(--ease) 6800ms forwards;
+        }
+
+        .mock-phone {
+            animation: float 7s ease-in-out 1.2s infinite;
+        }
+
+        .mock-screen > * {
+            animation: bubble-in 420ms var(--ease-enter) both;
+            animation-delay: calc(1000ms + var(--i, 0) * 320ms);
+        }
+
+        /* The choice just made answers with a small press. */
+        [data-just] {
+            animation: just-picked 360ms var(--ease-enter);
+        }
+
+        [data-just] .tick,
+        [data-just] .person {
+            animation: tick-pop 420ms var(--ease-enter);
+        }
+
+        .slots-fresh .slot {
+            animation: pop-in 360ms var(--ease-enter) both;
+            animation-delay: calc(var(--i, 0) * 25ms);
+        }
+
+        .time-flip {
+            animation: time-flip 460ms var(--ease-enter);
+        }
+
+        /* Booking page: the mark grows, the tick draws itself, a ring spreads out. */
+        .status-enter .status-mark {
+            animation: mark-in 620ms var(--ease-enter) both;
+        }
+
+        .status-enter .status-mark::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 50%;
+            border: 2px solid var(--tone, var(--color-brand));
+            animation: ring-out 1300ms var(--ease) 420ms both;
+        }
+
+        .status-enter .status-mark .icon :is(path, polyline, line, circle, rect) {
+            stroke-dasharray: 40;
+            stroke-dashoffset: 40;
+            animation: draw 700ms var(--ease) 380ms forwards;
+        }
+
+        .status-enter h1 {
+            animation: enter-up 600ms var(--ease-enter) 260ms both;
+        }
+
+        .status-enter p {
+            animation: enter-up 600ms var(--ease-enter) 360ms both;
+        }
+
+        .status-enter ~ .summary {
+            animation: enter-up 700ms var(--ease-enter) 460ms both;
+        }
+
+        /* Staff: a newly opened section settles in, the day's visits drop into place. */
+        .view-enter > * {
+            animation: enter-up 520ms var(--ease-enter) both;
+        }
+
+        .view-enter > :nth-child(2) {
+            animation-delay: 60ms;
+        }
+
+        .view-enter > :nth-child(3) {
+            animation-delay: 120ms;
+        }
+
+        .view-enter > :nth-child(n + 4) {
+            animation-delay: 180ms;
+        }
+
+        .view-enter .stat {
+            animation: pop-in 520ms var(--ease-enter) both;
+            animation-delay: 80ms;
+        }
+
+        .view-enter .stat:nth-child(2) {
+            animation-delay: 140ms;
+        }
+
+        .view-enter .stat:nth-child(3) {
+            animation-delay: 200ms;
+        }
+
+        .view-enter .stat:nth-child(4) {
+            animation-delay: 260ms;
+        }
+
+        .view-enter .cal-event {
+            animation: pop-in 460ms var(--ease-enter) both;
+            animation-delay: calc(var(--i, 0) * 35ms + 200ms);
+        }
+
+        .view-enter .share-bar > span {
+            transform-origin: left;
+            animation: grow-x 900ms var(--ease-enter) 200ms both;
+        }
+
+        .nav-item .icon {
+            transition: transform var(--m-slide) var(--ease-enter);
+        }
+
+        .nav-item[aria-selected='true'] .icon {
+            transform: scale(1.12);
+        }
+    }
+}
+
+@keyframes word-rise {
+    from {
+        opacity: 0;
+        transform: translateY(0.45em) rotate(2deg);
+    }
+}
+
+@keyframes pop-in {
+    from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.94);
+    }
+}
+
+@keyframes bubble-in {
+    from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.96);
+    }
+}
+
+@keyframes new-event {
+    from {
+        opacity: 0;
+        transform: scale(0.6);
+    }
+
+    60% {
+        opacity: 1;
+        transform: scale(1.06);
+    }
+}
+
+@keyframes ring {
+    from {
+        box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-brand) 45%, transparent);
+    }
+
+    to {
+        box-shadow: 0 0 0 10px transparent;
+    }
+}
+
+@keyframes toast-in {
+    from {
+        opacity: 0;
+        transform: translateY(-12px) scale(0.95);
+    }
+}
+
+@keyframes toast-out {
+    to {
+        opacity: 0;
+        transform: translateY(-8px) scale(0.97);
+    }
+}
+
+@keyframes float {
+    50% {
+        transform: translateY(-10px);
+    }
+}
+
+@keyframes just-picked {
+    35% {
+        transform: scale(0.97);
+    }
+
+    70% {
+        transform: scale(1.015);
+    }
+}
+
+@keyframes tick-pop {
+    from {
+        transform: scale(0.4);
+    }
+
+    60% {
+        transform: scale(1.15);
+    }
+}
+
+@keyframes time-flip {
+    from {
+        opacity: 0;
+        transform: translateY(0.4em);
+    }
+}
+
+@keyframes mark-in {
+    from {
+        opacity: 0;
+        transform: scale(0.4);
+    }
+
+    60% {
+        transform: scale(1.08);
+    }
+}
+
+@keyframes ring-out {
+    from {
+        opacity: 0.55;
+        transform: scale(0.9);
+    }
+
+    to {
+        opacity: 0;
+        transform: scale(1.9);
+    }
+}
+
+@keyframes draw {
+    to {
+        stroke-dashoffset: 0;
+    }
+}
+
+@keyframes grow-x {
+    from {
+        transform: scaleX(0);
     }
 }
 

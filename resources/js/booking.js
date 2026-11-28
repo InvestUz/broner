@@ -57,10 +57,19 @@ function calendarFile() {
 function render() {
     const time = clock(booking.organization.timezone);
     const mark = outcome();
-    $('status-hero').innerHTML = html`
-        <span class="status-mark" style="--tone: ${mark.tone}">${icon(mark.glyph)}</span>
-        <h1 class="text-3xl font-semibold tracking-tight">${mark.title}</h1>
-        <p class="measure text-muted">${headline()}</p>`;
+    const hero = $('status-hero');
+    const said = `${mark.title}|${headline()}`;
+    // The mark plays once per outcome, not on every redraw while the page waits for a payment.
+    if (hero.dataset.said !== said) {
+        hero.dataset.said = said;
+        hero.classList.remove('status-enter');
+        hero.innerHTML = html`
+            <span class="status-mark" style="--tone: ${mark.tone}">${icon(mark.glyph)}</span>
+            <h1 class="text-3xl font-semibold tracking-tight">${mark.title}</h1>
+            <p class="measure text-muted">${headline()}</p>`;
+        void hero.offsetWidth;
+        hero.classList.add('status-enter');
+    }
     const open = booking.status === 'pending' || booking.status === 'confirmed';
     const upcoming = new Date(booking.starts_at) > new Date();
     const depositDue = booking.paid_minor === 0 && booking.deposit_minor > 0 && booking.deposit_minor < booking.outstanding_minor;

@@ -5,6 +5,7 @@
  */
 import { createAdmin } from './admin.js';
 import { api, clock, html, icon, money, stamp, t } from './lib.js';
+import { countUp } from './motion.js';
 
 const workspace = JSON.parse(document.getElementById('workspace-data').textContent);
 const { org, role, membershipId, branchId } = workspace;
@@ -169,6 +170,7 @@ function dayCalendar(visits) {
     const top = (minute) => ((minute - first * 60) / 60) * HOUR;
     const hours = Array.from({ length: last - first + 1 }, (_, i) => first + i);
     const now = minuteOfDay(new Date().toISOString());
+    let order = 0;
     const showNow = state.date === time.dateKey() && now >= first * 60 && now <= last * 60;
 
     return html`<div class="cal-scroll">
@@ -182,7 +184,7 @@ function dayCalendar(visits) {
                 ${visits.filter((v) => v.employee_id === p.id).map((v) => {
                     const start = minuteOfDay(v.starts_at);
                     const height = Math.max(top(minuteOfDay(v.ends_at) || 24 * 60) - top(start) - 3, 26);
-                    return html`<button type="button" class="cal-event" data-action="visit-focus" data-ref="${v.reference}" data-status="${v.status}" style="top: ${top(start) + 1}px; height: ${height}px">
+                    return html`<button type="button" class="cal-event" data-action="visit-focus" data-ref="${v.reference}" data-status="${v.status}" style="top: ${top(start) + 1}px; height: ${height}px; --i: ${order++}">
                         <span class="font-semibold tabular-nums">${time.time(v.starts_at)}–${time.time(v.ends_at)}</span>
                         <span class="truncate">${v.service}</span>
                         <span class="truncate text-muted">${v.customer.name}</span>
@@ -486,13 +488,25 @@ async function fillSlots(form) {
     }
 }
 
+/** What was on screen last time: a new section, day or layout settles in; a refresh after an action does not. */
+let shownKey = '';
+
 async function show() {
     renderTabs();
     const tab = state.tab;
     try {
         const markup = await VIEWS[tab]();
         if (tab === state.tab) {
+            const key = `${tab}|${state.date}|${state.layout}`;
+            const entering = key !== shownKey;
+            shownKey = key;
+            view.classList.remove('view-enter');
             view.innerHTML = markup;
+            if (entering) {
+                void view.offsetWidth;
+                view.classList.add('view-enter');
+                countUp(view.querySelectorAll('.stat-value'));
+            }
             view.querySelectorAll('form[data-slots]').forEach(fillSlots);
             if (state.focus) {
                 document.getElementById(`visit-${state.focus}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });

@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends('layouts.app', ['scripts' => ['resources/js/home.js']])
 
 @section('title', __('Online booking for service businesses'))
 
@@ -19,8 +19,8 @@
 
         <div class="grid gap-6">
             <span class="badge badge-good w-fit" data-enter-item="1">{{ __('Barbershop · Salon · Clinic') }}</span>
-            <h1 class="text-4xl font-semibold tracking-tight text-balance sm:text-5xl lg:text-6xl lg:leading-[1.05]">
-                {{ __('Bookings, team and takings in one place') }}
+            <h1 class="text-4xl font-semibold tracking-tight text-balance sm:text-5xl lg:text-6xl lg:leading-[1.05]" aria-label="{{ __('Bookings, team and takings in one place') }}">
+                @foreach (explode(' ', __('Bookings, team and takings in one place')) as $word)<span class="word" style="--i: {{ $loop->index }}" aria-hidden="true">{{ $word }}</span>{{ $loop->last ? '' : ' ' }}@endforeach
             </h1>
             <p class="measure text-lg text-muted" data-enter-item="2">
                 {{ __('Customers book on your page or in Telegram. You see the calendar, your staff and the reports in one window.') }}
@@ -41,7 +41,13 @@
 
         {{-- The product as it looks: the owner's day calendar, and a customer booking in Telegram. --}}
         <div class="relative pb-10 max-sm:hidden lg:pb-0" aria-hidden="true" data-enter-visual>
-            <div class="mock-window ml-auto max-w-2xl lg:ml-20">
+            <div id="hero-3d" class="hero-3d pointer-events-none absolute -inset-x-20 -inset-y-24 -z-10"></div>
+            <div class="mock-window relative ml-auto max-w-2xl lg:ml-20">
+                {{-- A booking made in Telegram lands in the calendar a moment after the page opens. --}}
+                <div class="mock-toast">
+                    <span class="person size-7!"><x-icon name="send" /></span>
+                    <span class="grid leading-tight"><span class="font-semibold">{{ __('New booking') }}</span><span class="text-muted">Telegram · Jasur · 12:00</span></span>
+                </div>
                 <div class="mock-bar"><i></i><i></i><i></i><span class="label mx-auto">app.broner.uz</span></div>
                 <div class="grid grid-cols-[8.5rem_minmax(0,1fr)]">
                     <div class="grid content-start gap-1 border-r border-line p-3 text-sm">
@@ -69,10 +75,15 @@
                             @foreach ($mockDay as [$name, $visits])
                                 <div class="cal-col h-[22.5rem]" style="--hour: 60px">
                                     @foreach ($visits as [$start, $length, $service, $customer, $status])
-                                        <span class="cal-event text-[0.6875rem]!" data-status="{{ $status }}" style="top: {{ $start + 1 }}px; height: {{ $length - 3 }}px">
+                                        <span class="cal-event text-[0.6875rem]!" data-status="{{ $status }}" style="top: {{ $start + 1 }}px; height: {{ $length - 3 }}px; --i: {{ $loop->index * 3 + $loop->parent->index }}">
                                             <span class="truncate font-semibold">{{ $service }}</span><span class="truncate text-muted">{{ $customer }}</span>
                                         </span>
                                     @endforeach
+                                    @if ($name === 'Jasur')
+                                        <span class="cal-event mock-new text-[0.6875rem]!" style="top: 121px; height: 42px">
+                                            <span class="truncate font-semibold">{{ __('Haircut') }}</span><span class="truncate text-muted">Malika K.</span>
+                                        </span>
+                                    @endif
                                 </div>
                             @endforeach
                         </div>
@@ -82,18 +93,18 @@
 
             <div class="mock-phone absolute -bottom-6 left-0 max-lg:hidden">
                 <div class="mock-screen">
-                    <div class="flex items-center gap-2 pb-1">
+                    <div class="flex items-center gap-2 pb-1" style="--i: 0">
                         <x-logo :wordmark="false" />
                         <span class="grid leading-tight"><span class="font-semibold">Broner Bot</span><span class="text-[0.6875rem] opacity-60">bot</span></span>
                     </div>
-                    <div class="bubble">{{ __('Hello! Choose what you would like to book:') }}</div>
-                    <span class="bubble-btn"><x-icon name="scissors" />{{ __('Choose a service') }}</span>
-                    <span class="bubble-btn"><x-icon name="user" />{{ __('Choose a specialist') }}</span>
-                    <span class="bubble-btn"><x-icon name="clock" />{{ __('Choose day and time') }}</span>
-                    <div class="bubble grid gap-0.5">
+                    <div class="bubble" style="--i: 0">{{ __('Hello! Choose what you would like to book:') }}</div>
+                    <span class="bubble-btn" style="--i: 1"><x-icon name="scissors" />{{ __('Choose a service') }}</span>
+                    <span class="bubble-btn" style="--i: 2"><x-icon name="user" />{{ __('Choose a specialist') }}</span>
+                    <span class="bubble-btn" style="--i: 3"><x-icon name="clock" />{{ __('Choose day and time') }}</span>
+                    <div class="bubble grid gap-0.5" style="--i: 4">
                         <span class="flex items-center gap-1.5 font-semibold"><x-icon name="check" class="text-brand" />{{ __('Booking confirmed') }}</span>
-                        <span>{{ __('Haircut') }} · Dilnoza</span>
-                        <span class="tabular-nums opacity-70">14:30</span>
+                        <span>{{ __('Haircut') }} · Jasur</span>
+                        <span class="tabular-nums opacity-70">12:00</span>
                     </div>
                 </div>
             </div>
@@ -102,22 +113,22 @@
 
     <section class="grid grid-cols-2 gap-3 pb-16 lg:grid-cols-4" aria-label="{{ __('Ready templates for your industry') }}">
         @foreach (array_slice($industries, 0, 4) as $industry)
-            <a href="#industries" class="industry-chip"><x-icon :name="$industry['icon']" /><span class="truncate">{{ $industry['name'] }}</span></a>
+            <a href="#industries" class="industry-chip spot" data-reveal style="--d: {{ $loop->index }}"><x-icon :name="$industry['icon']" /><span class="min-w-0 leading-tight max-sm:text-sm">{{ $industry['name'] }}</span></a>
         @endforeach
     </section>
 
     <section class="grid gap-10 border-t border-line py-16 sm:grid-cols-3 sm:gap-6">
-        <div class="grid content-start gap-3">
+        <div class="grid content-start gap-3" data-reveal style="--d: 0">
             <span class="avatar size-10"><x-icon name="calendar" /></span>
             <h2 class="text-lg font-semibold">{{ __('Take bookings on your own page') }}</h2>
             <p class="text-muted">{{ __('Services, places, specialists and free times. Customers book without creating an account.') }}</p>
         </div>
-        <div class="grid content-start gap-3">
+        <div class="grid content-start gap-3" data-reveal style="--d: 1">
             <span class="avatar size-10"><x-icon name="message" /></span>
             <h2 class="text-lg font-semibold">{{ __('Book and check in through Telegram') }}</h2>
             <p class="text-muted">{{ __('Customers book and get reminders in the bot. Staff check in, see their day and report on tasks there.') }}</p>
         </div>
-        <div class="grid content-start gap-3">
+        <div class="grid content-start gap-3" data-reveal style="--d: 2">
             <span class="avatar size-10"><x-icon name="wallet" /></span>
             <h2 class="text-lg font-semibold">{{ __('See takings by place and employee') }}</h2>
             <p class="text-muted">{{ __('Staff record what each customer paid at the desk. Reports split takings by place, channel and employee.') }}</p>
@@ -125,13 +136,13 @@
     </section>
 
     <section class="grid gap-8 border-t border-line py-16" id="industries">
-        <div class="grid gap-3">
+        <div class="grid gap-3" data-reveal>
             <h2 class="text-3xl font-medium tracking-tight">{{ __('Ready templates for your industry') }}</h2>
             <p class="measure text-muted">{{ __('Pick your industry when you start: services, lengths and opening hours are filled in, and you change them to yours.') }}</p>
         </div>
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             @foreach ($industries as $industry)
-                <article class="panel grid gap-4">
+                <article class="panel spot grid gap-4" data-reveal style="--d: {{ $loop->index % 4 }}">
                     <div class="flex items-center gap-3">
                         <span class="avatar size-10"><x-icon :name="$industry['icon']" /></span>
                         <h3 class="text-lg font-semibold">{{ $industry['name'] }}</h3>

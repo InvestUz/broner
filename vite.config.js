@@ -6,7 +6,7 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
     plugins: [
         laravel({
-            input: ['resources/css/app.css', 'resources/js/business.js', 'resources/js/booking.js', 'resources/js/staff.js', 'resources/js/platform.js'],
+            input: ['resources/css/app.css', 'resources/js/home.js', 'resources/js/business.js', 'resources/js/booking.js', 'resources/js/staff.js', 'resources/js/platform.js'],
             refresh: true,
             fonts: [
                 bunny('Onest', {
