@@ -25,7 +25,7 @@ const TABS = [
 ];
 
 const requestedTab = new URLSearchParams(window.location.search).get('tab');
-const state = { tab: requestedTab === 'admin' && role === 'owner' ? 'admin' : 'today', date: time.dateKey(), payFor: null, reportFor: null, telegram: null, adminSecret: null, newBooking: false, moveFor: null, cancelFor: null };
+const state = { tab: requestedTab === 'admin' && role === 'owner' ? 'admin' : 'today', date: time.dateKey(), payFor: null, reportFor: null, telegram: null, adminSecret: null, newBooking: false, moveFor: null, cancelFor: null, layout: window.matchMedia('(min-width: 1024px)').matches ? 'calendar' : 'list', focus: null };
 let catalog = { branches: [], employees: [] };
 
 const cash = (minor) => money(minor, org.currency);
@@ -49,6 +49,21 @@ function toMinor(text) {
 }
 
 const empty = (text) => html`<p class="text-muted">${text}</p>`;
+/** The section heading: a small line above, the title, and actions on the right. */
+const pageHead = (title, { kicker = '', actions = '' } = {}) => html`
+    <header class="page-head">
+        <div class="grid gap-0.5">${kicker && html`<span class="label">${kicker}</span>`}<h1>${title}</h1></div>
+        ${actions && html`<div class="flex flex-wrap items-center gap-2">${actions}</div>`}
+    </header>`;
+const initials = (name) => (name ?? '?').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join('');
+const stat = (label, value, note = '') => html`
+    <div class="stat"><span class="label">${label}</span><span class="stat-value">${value}</span>${note && html`<span class="label">${note}</span>`}</div>`;
+/** Minutes since local midnight of an instant, in the business's time zone. */
+const minuteOfDay = (iso) => {
+    const [h, m] = time.time(iso).split(':').map(Number);
+    return h * 60 + m;
+};
+const shiftDay = (key, days) => new Date(new Date(`${key}T12:00:00Z`).getTime() + days * 86_400_000).toISOString().slice(0, 10);
 const panel = (title, body, extra = '') => html`
     <section class="panel grid gap-4">
         <div class="flex flex-wrap items-center justify-between gap-3"><h2>${title}</h2>${extra}</div>
@@ -61,20 +76,21 @@ function visitRow(visit, deciding) {
     const paying = state.payFor === visit.reference;
     const changeable = !deciding && ['pending', 'confirmed'].includes(visit.status) && new Date(visit.starts_at) > new Date();
     return html`
-        <li class="grid gap-3 border-t border-line pt-3 first:border-0 first:pt-0">
-            <div class="flex flex-wrap items-start gap-x-4 gap-y-2">
-                <div class="grid">
+        <li id="visit-${visit.reference}" class="grid gap-3 rounded-lg border-t border-line pt-3 first:border-0 first:pt-0 ${state.focus === visit.reference ? 'visit-focus' : ''}">
+            <div class="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-4 gap-y-1 md:grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto] md:items-center">
+                <div class="grid md:row-auto">
                     <span class="text-lg font-semibold tabular-nums">${time.time(visit.starts_at)}</span>
                     ${deciding && html`<span class="label">${time.day(visit.starts_at)}</span>`}
                 </div>
-                <div class="grid min-w-40 grow gap-0.5">
-                    <span class="font-semibold">${visit.service}</span>
-                    <span class="text-muted">${visit.customer.name}${visit.customer.phone ? ` · ${visit.customer.phone}` : ''}</span>
-                    ${manages && html`<span class="text-muted">${visit.employee ?? t('Unassigned')} · ${branchName(visit.branch_id)}</span>`}
-                </div>
-                <div class="flex flex-wrap items-center gap-2">${stamp(visit.status)}${stamp(visit.payment_status)}</div>
+                <span class="font-semibold">${visit.service}</span>
+                <span class="col-start-2 grid md:col-start-auto">
+                    <span class="font-medium">${visit.customer.name}</span>
+                    ${visit.customer.phone && html`<a class="text-muted tabular-nums" href="tel:${visit.customer.phone}">${visit.customer.phone}</a>`}
+                </span>
+                <span class="col-start-2 text-muted md:col-start-auto">${manages ? html`${visit.employee ?? t('Unassigned')}<br class="max-md:hidden"><span class="md:hidden"> · </span>${branchName(visit.branch_id)}` : ''}</span>
+                <div class="col-start-2 flex flex-wrap items-center gap-2 md:col-start-auto md:justify-end">${stamp(visit.status)}${stamp(visit.payment_status)}</div>
             </div>
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2 md:pl-[5.5rem]">
                 ${deciding && html`
                     <button class="btn btn-small btn-primary" data-action="decide" data-ref="${visit.reference}" data-decision="approve">${t("Approve")}</button>
                     <button class="btn btn-small btn-danger" data-action="decide" data-ref="${visit.reference}" data-decision="reject">${t("Reject")}</button>`}
@@ -113,6 +129,71 @@ function visitRow(visit, deciding) {
         </li>`;
 }
 
+/** Three figures for the chosen day, from the same visits listed below. */
+function dayTotals(visits) {
+    const live = visits.filter((v) => v.status !== 'cancelled');
+    const expected = live.reduce((sum, v) => sum + v.total_minor, 0);
+    const taken = live.reduce((sum, v) => sum + (v.total_minor - v.outstanding_minor), 0);
+    const waiting = live.filter((v) => v.status === 'pending').length;
+
+    return html`<div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        ${stat(t('Visits'), live.length)}
+        ${stat(t('Expected takings'), cash(expected))}
+        ${stat(t('Paid so far'), cash(taken))}
+        ${stat(t('Not confirmed yet'), waiting)}
+    </div>`;
+}
+
+/**
+ * The chosen day as a schedule: one column per specialist, one row per hour,
+ * each visit a block at its time. A block opens the visit in the list.
+ */
+function dayCalendar(visits) {
+    const people = role === 'employee' ? catalog.employees.filter((e) => e.id === membershipId) : [...myEmployees()];
+    visits.forEach((v) => {
+        if (!people.some((p) => p.id === v.employee_id)) people.push({ id: v.employee_id, name: v.employee ?? t('Unassigned') });
+    });
+    if (!people.length) return empty(t('Add a service and an employee in Admin before taking bookings.'));
+
+    const hourOf = (hhmm, fallback) => (hhmm ? Number(hhmm.slice(0, 2)) : fallback);
+    const branches = catalog.branches.length ? catalog.branches : [{}];
+    let first = Math.min(...branches.map((b) => hourOf(b.opens_at, 9)));
+    let last = Math.max(...branches.map((b) => hourOf(b.closes_at, 18) + (b.closes_at?.slice(3, 5) > '00' ? 1 : 0)));
+    visits.forEach((v) => {
+        first = Math.min(first, Math.floor(minuteOfDay(v.starts_at) / 60));
+        last = Math.max(last, Math.ceil(minuteOfDay(v.ends_at) / 60) || 24);
+    });
+    if (last <= first) last = first + 1;
+
+    const HOUR = 80; // px, matches --hour: 5rem in .cal
+    const top = (minute) => ((minute - first * 60) / 60) * HOUR;
+    const hours = Array.from({ length: last - first + 1 }, (_, i) => first + i);
+    const now = minuteOfDay(new Date().toISOString());
+    const showNow = state.date === time.dateKey() && now >= first * 60 && now <= last * 60;
+
+    return html`<div class="cal-scroll">
+        <div class="cal" style="--cols: ${people.length}">
+            <div></div>
+            ${people.map((p) => html`<div class="cal-head"><span class="person">${initials(p.name)}</span><span class="truncate">${p.name}</span></div>`)}
+        </div>
+        <div class="cal relative" style="--cols: ${people.length}; height: ${(last - first) * HOUR}px">
+            <div class="cal-hours">${hours.slice(1, -1).map((h) => html`<span style="top: ${(h - first) * HOUR}px">${String(h).padStart(2, '0')}:00</span>`)}</div>
+            ${people.map((p) => html`<div class="cal-col">
+                ${visits.filter((v) => v.employee_id === p.id).map((v) => {
+                    const start = minuteOfDay(v.starts_at);
+                    const height = Math.max(top(minuteOfDay(v.ends_at) || 24 * 60) - top(start) - 3, 26);
+                    return html`<button type="button" class="cal-event" data-action="visit-focus" data-ref="${v.reference}" data-status="${v.status}" style="top: ${top(start) + 1}px; height: ${height}px">
+                        <span class="font-semibold tabular-nums">${time.time(v.starts_at)}–${time.time(v.ends_at)}</span>
+                        <span class="truncate">${v.service}</span>
+                        <span class="truncate text-muted">${v.customer.name}</span>
+                    </button>`;
+                })}
+            </div>`)}
+            ${showNow && html`<div class="cal-now" style="top: ${top(now)}px; left: 3.5rem" aria-hidden="true"></div>`}
+        </div>
+    </div>`;
+}
+
 async function todayView() {
     const [day, shifts, attendance] = await Promise.all([
         api(`${base}/appointments`, { query: { date: state.date } }),
@@ -123,7 +204,26 @@ async function todayView() {
     // An employee books for themselves; a manager or owner for anyone they plan for.
     const bookable = role === 'employee' ? catalog.employees.filter((e) => e.id === membershipId) : myEmployees();
 
+    const isToday = state.date === time.dateKey();
+    const head = pageHead(time.longDay(`${state.date}T12:00:00Z`), {
+        kicker: isToday ? t('Today') : '',
+        actions: html`
+            <div class="flex items-center gap-1">
+                <button class="btn btn-small" data-action="day-shift" data-days="-1" aria-label="${t('Previous day')}">‹</button>
+                <button class="btn btn-small" data-action="day-today" ${isToday ? 'disabled' : ''}>${t('Today')}</button>
+                <button class="btn btn-small" data-action="day-shift" data-days="1" aria-label="${t('Next day')}">›</button>
+            </div>
+            <label class="field"><span class="sr-only">${t('Day')}</span><input type="date" id="visit-date" value="${state.date}" class="!min-h-10"></label>
+            <button class="btn btn-small btn-primary" data-action="new-booking">${icon('plus')}${t('New booking')}</button>`,
+    });
+    const seg = html`<div class="seg" role="group" aria-label="${t('View')}">
+        <button type="button" data-action="layout" data-layout="calendar" aria-pressed="${String(state.layout === 'calendar')}">${icon('calendar')}${t('Calendar')}</button>
+        <button type="button" data-action="layout" data-layout="list" aria-pressed="${String(state.layout === 'list')}">${icon('list-checks')}${t('List')}</button>
+    </div>`;
+
     return html`
+        ${head}
+
         ${state.newBooking && panel(t('New booking'), bookable.length && catalog.services.length
             ? html`<form class="grid gap-3 sm:grid-cols-2" data-form="new-booking" data-slots>
                     <label class="field">${t('Customer name')}<input name="name" maxlength="120" autocomplete="off" required></label>
@@ -139,17 +239,21 @@ async function todayView() {
                 </form>`
             : empty(t('Add a service and an employee in Admin before taking bookings.')))}
 
+        ${dayTotals(day.appointments)}
+
         ${day.awaiting_approval.length > 0 && panel(t('Waiting for your decision'), html`<ul class="grid gap-3">${day.awaiting_approval.map((v) => visitRow(v, true))}</ul>`)}
 
         ${panel(
-            state.date === time.dateKey() ? t('Visits today') : t('Visits'),
-            day.appointments.length
-                ? html`<ul class="grid gap-3">${day.appointments.map((v) => visitRow(v, false))}</ul>`
+            isToday ? t('Visits today') : t('Visits'),
+            state.layout === 'calendar'
+                ? dayCalendar(day.appointments)
+                : day.appointments.length
+                ? html`<div class="hidden gap-x-4 border-b border-line pb-2 md:grid grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto] label md:grid">
+                        <span>${t('Time')}</span><span>${t('Service')}</span><span>${t('Customer')}</span><span>${manages ? t('Employee') : ''}</span><span class="text-right">${t('State')}</span>
+                    </div>
+                    <ul class="grid gap-3">${day.appointments.map((v) => visitRow(v, false))}</ul>`
                 : empty(t('No visits on this day.')),
-            html`<div class="flex flex-wrap items-end gap-2">
-                <button class="btn btn-primary" data-action="new-booking">${icon('plus')}${t('New booking')}</button>
-                <label class="field"><span class="sr-only">${t("Day")}</span><input type="date" id="visit-date" value="${state.date}"></label>
-            </div>`,
+            seg,
         )}
 
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -232,6 +336,7 @@ async function tasksView() {
     };
 
     return html`
+        ${pageHead(t('Tasks'))}
         ${panel(t('Open tasks'), tasks.length ? html`<ul class="grid gap-3">${tasks.map(row)}</ul>` : empty(t('Nothing to do right now.')))}
         ${manages && panel(t('Give a task'), myEmployees().length
             ? html`<form class="grid gap-3 sm:grid-cols-2" data-form="assign">
@@ -253,7 +358,7 @@ async function resultsView() {
     const { kpi } = await api(`${base}/me/kpi`);
     const figure = (label, value) => html`<div class="grid gap-1"><dt class="label">${label}</dt><dd class="text-lg font-semibold tabular-nums">${value}</dd></div>`;
 
-    return panel(t('My results, last 30 days'), html`
+    return html`${pageHead(t('My results'), { kicker: t('Last 30 days') })}${panel(t('My results, last 30 days'), html`
         <dl class="grid grid-cols-2 gap-6 sm:grid-cols-4">
             ${figure(t('Visits completed'), kpi.bookings_completed)}
             ${figure(t('Revenue'), cash(kpi.revenue_minor))}
@@ -264,21 +369,21 @@ async function resultsView() {
             ${figure(t('Late arrivals'), kpi.late_arrivals)}
             ${figure(t('Tasks done'), kpi.tasks_done)}
             ${figure(t('Tasks overdue'), kpi.tasks_overdue)}
-        </dl>`);
+        </dl>`)}`;
 }
 
 async function teamView() {
     const { team } = await api(`${base}/reports/team`);
-    return panel(t('Team, last 30 days'), team.length
+    return html`${pageHead(t('Team'), { kicker: t('Last 30 days') })}${panel(t('Team, last 30 days'), team.length
         ? html`<div class="overflow-x-auto"><table class="rows">
                 <thead><tr><th>${t("Employee")}</th><th>${t("Place")}</th><th class="num">${t("Visits")}</th><th class="num">${t("Revenue")}</th><th class="num">${t("Commission")}</th><th class="num">${t("Present / shifts")}</th><th class="num">${t("Late")}</th><th class="num">${t("Tasks done")}</th><th class="num">${t("Overdue")}</th><th class="num">${t("Rating")}</th></tr></thead>
                 <tbody>${team.map((m) => html`<tr>
-                    <td class="font-semibold">${m.name}</td><td>${branchName(m.branch_id)}</td>
+                    <td><span class="flex items-center gap-2.5 font-semibold"><span class="person">${initials(m.name)}</span>${m.name}</span></td><td>${branchName(m.branch_id)}</td>
                     <td class="num">${m.bookings_completed}</td><td class="num">${cash(m.revenue_minor)}</td><td class="num">${cash(m.commission_minor)}</td>
                     <td class="num">${m.days_present}/${m.shifts}</td><td class="num">${m.late_arrivals}</td>
                     <td class="num">${m.tasks_done}</td><td class="num">${m.tasks_overdue}</td><td class="num">${rating(m)}</td></tr>`)}</tbody>
             </table></div>`
-        : empty(t('No employees yet.')));
+        : empty(t('No employees yet.')))}`;
 }
 
 const CHANNEL_NAMES = { web: t('Website'), telegram_bot: t('Telegram bot'), telegram_mini_app: t('Telegram Mini App'), mobile_app: t('Mobile app'), external_api: t('External API'), physical_pos: t('At the desk') };
@@ -291,7 +396,20 @@ async function moneyView() {
     // Desk payments carry no fees; the columns appear once there is a fee to show.
     const showFees = rows.some((r) => r.provider_fees_minor > 0 || r.platform_fees_minor > 0 || r.fee_unknown > 0);
 
+    const totals = active.reduce((sum, [, c]) => ({ bookings: sum.bookings + c.bookings, cancelled: sum.cancelled + c.cancelled, paid: sum.paid + c.paid_bookings, revenue: sum.revenue + c.revenue_minor }), { bookings: 0, cancelled: 0, paid: 0, revenue: 0 });
+    const net = rows.reduce((sum, r) => sum + r.net_minor, 0);
+    const percent = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : '—');
+
     return html`
+        ${pageHead(t('Money'), { kicker: t('Last 30 days') })}
+
+        <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            ${stat(t('Revenue'), cash(totals.revenue))}
+            ${stat(t('Net received'), cash(net))}
+            ${stat(t('Bookings'), totals.bookings)}
+            ${stat(t('Cancelled'), percent(totals.cancelled, totals.bookings))}
+        </div>
+
 ${due.rows.length > 0 && panel(t('Money to return'), html`
             <p class="text-muted">${t('These bookings were cancelled after the customer had paid. Cash and terminal payments are returned at the desk. Online payments are returned in the payment provider’s dashboard; they leave this list once the provider confirms.')}</p>
             <div class="overflow-x-auto"><table class="rows">
@@ -308,10 +426,17 @@ ${due.rows.length > 0 && panel(t('Money to return'), html`
             </table></div>`)}
 
         ${panel(t('Where bookings come from, last 30 days'), active.length
-            ? html`<div class="overflow-x-auto"><table class="rows">
+            ? html`<div class="grid gap-3">
+                    <div class="share-bar" role="img" aria-label="${active.map(([name, c]) => `${CHANNEL_NAMES[name] ?? name} ${percent(c.bookings, totals.bookings)}`).join(', ')}">
+                        ${active.map(([, c], i) => html`<span class="series-${i + 1}" style="flex: ${c.bookings}"></span>`)}
+                    </div>
+                    <ul class="flex flex-wrap gap-x-5 gap-y-1 text-sm">${active.map(([name, c], i) => html`
+                        <li class="flex items-center gap-2"><span class="swatch series-${i + 1}"></span>${CHANNEL_NAMES[name] ?? name}<span class="font-semibold tabular-nums">${percent(c.bookings, totals.bookings)}</span></li>`)}</ul>
+                </div>
+                <div class="overflow-x-auto"><table class="rows">
                     <thead><tr><th>${t("Channel")}</th><th class="num">${t("Bookings")}</th><th class="num">${t("Cancelled")}</th><th class="num">${t("Paid")}</th><th class="num">${t("Paid share")}</th><th class="num">${t("Revenue")}</th></tr></thead>
                     <tbody>${active.map(([name, c]) => html`<tr>
-                        <td class="font-semibold">${CHANNEL_NAMES[name] ?? name}</td><td class="num">${c.bookings}</td><td class="num">${c.cancelled}</td>
+                        <td class="font-semibold"><span class="flex items-center gap-2"><span class="swatch series-${active.findIndex(([n]) => n === name) + 1}"></span>${CHANNEL_NAMES[name] ?? name}</span></td><td class="num">${c.bookings}</td><td class="num">${c.cancelled}</td>
                         <td class="num">${c.paid_bookings}</td><td class="num">${(c.conversion_bps / 100).toFixed(1)}%</td><td class="num">${cash(c.revenue_minor)}</td></tr>`)}</tbody>
                 </table></div>`
             : empty(t('No bookings in the last 30 days.')))}
@@ -331,28 +456,17 @@ ${due.rows.length > 0 && panel(t('Money to return'), html`
 // ---- Shell ---------------------------------------------------------------
 
 const admin = createAdmin({ base, org, state, panel, empty, toMinor, me: membershipId });
-const VIEWS = { today: todayView, tasks: tasksView, results: resultsView, team: teamView, money: moneyView, admin: admin.view };
+const VIEWS = { today: todayView, tasks: tasksView, results: resultsView, team: teamView, money: moneyView, admin: async () => html`${pageHead(t('Admin'))}${await admin.view()}` };
 
-/** Tabs are drawn once; switching moves the ink pill rather than redrawing. */
+/** The sections in the sidebar (a scrolling row on a phone); drawn once, then only the chosen one changes. */
 function renderTabs() {
     const tabs = $('tabs');
     if (!tabs.dataset.ready) {
-        tabs.innerHTML = html`<span class="tab-pill" aria-hidden="true"></span>${TABS.map(([key, label]) => html`<button role="tab" class="tab" data-tab="${key}">${icon(TAB_ICONS[key])}${label}</button>`)}`;
+        tabs.innerHTML = html`${TABS.map(([key, label]) => html`<button role="tab" class="nav-item" data-tab="${key}">${icon(TAB_ICONS[key])}${label}</button>`)}`;
         tabs.dataset.ready = '1';
     }
     tabs.querySelectorAll('[data-tab]').forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.tab === state.tab)));
-    placeTabPill();
 }
-
-function placeTabPill() {
-    const chosen = $('tabs').querySelector('[aria-selected="true"]');
-    const pill = $('tabs').querySelector('.tab-pill');
-    if (!chosen || !pill) return;
-    pill.style.width = `${chosen.offsetWidth}px`;
-    pill.style.transform = `translateX(${chosen.offsetLeft}px)`;
-}
-
-window.addEventListener('resize', placeTabPill);
 
 /** Fill a form's time list with the free times for its employee, service and day. */
 async function fillSlots(form) {
@@ -380,6 +494,10 @@ async function show() {
         if (tab === state.tab) {
             view.innerHTML = markup;
             view.querySelectorAll('form[data-slots]').forEach(fillSlots);
+            if (state.focus) {
+                document.getElementById(`visit-${state.focus}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                state.focus = null;
+            }
         }
     } catch (error) {
         view.innerHTML = html`<p class="notice notice-bad" role="alert">${error.message}</p>`;
@@ -412,6 +530,10 @@ const ACTIONS = {
     refund: (b) => run(b, () => api(`${base}/payments/${b.dataset.ref}/refunds`, { method: 'POST', body: { amount_minor: Number(b.dataset.amount), reason: t('Booking cancelled') } }),
         b.dataset.online === 'true' ? t('Refund recorded. Now return the money in the payment provider\u2019s dashboard.') : t('Refund recorded. Hand the money back to the customer.')),
     'new-booking': () => { state.newBooking = !state.newBooking; show(); },
+    'day-shift': (b) => { state.date = shiftDay(state.date, Number(b.dataset.days)); show(); },
+    'day-today': () => { state.date = time.dateKey(); show(); },
+    layout: (b) => { state.layout = b.dataset.layout; show(); },
+    'visit-focus': (b) => { state.layout = 'list'; state.focus = b.dataset.ref; show(); },
     'move-open': (b) => { state.moveFor = b.dataset.ref; state.cancelFor = null; show(); },
     'move-close': () => { state.moveFor = null; show(); },
     'cancel-ask': (b) => { state.cancelFor = b.dataset.ref; state.moveFor = null; show(); },

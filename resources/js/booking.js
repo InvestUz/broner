@@ -5,7 +5,7 @@
  * tells the server "paid". It only re-reads the booking until the server,
  * which hears from the provider directly, says so.
  */
-import { act, api, clock, html, money, stamp, t } from './lib.js';
+import { act, api, clock, html, icon, money, stamp, t } from './lib.js';
 
 const root = document.getElementById('booking');
 const reference = root.dataset.reference;
@@ -30,8 +30,37 @@ function headline() {
     return t('See you there.');
 }
 
+/** The outcome in a few words, with a mark and its colour. */
+function outcome() {
+    if (booking.status === 'cancelled') return { title: t('Booking cancelled'), glyph: 'calendar', tone: 'var(--color-rose)' };
+    if (booking.status === 'completed') return { title: t('Visit completed'), glyph: 'heart', tone: 'var(--color-brand)' };
+    if (booking.status === 'pending') return { title: booking.awaiting_approval ? t('Waiting for approval') : t('Waiting for payment'), glyph: 'clock', tone: 'var(--color-amber)' };
+    return { title: t('Booking confirmed'), glyph: 'check', tone: 'var(--color-brand)' };
+}
+
+/** An .ics file for the customer's own calendar, made here from the booking. */
+function calendarFile() {
+    const stampOf = (iso) => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const text = (value) => String(value ?? '').replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\n/g, ' ');
+    const lines = [
+        'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Broner//Booking//EN', 'BEGIN:VEVENT',
+        `UID:${reference}@broner`, `DTSTAMP:${stampOf(new Date().toISOString())}`,
+        `DTSTART:${stampOf(booking.starts_at)}`, `DTEND:${stampOf(booking.ends_at)}`,
+        `SUMMARY:${text(`${booking.service} · ${booking.organization.name}`)}`,
+        `LOCATION:${text([booking.branch.name, booking.branch.address].filter(Boolean).join(', '))}`,
+        `URL:${window.location.origin}/booking/${reference}`,
+        'END:VEVENT', 'END:VCALENDAR',
+    ];
+    return `data:text/calendar;charset=utf-8,${encodeURIComponent(lines.join('\r\n'))}`;
+}
+
 function render() {
     const time = clock(booking.organization.timezone);
+    const mark = outcome();
+    $('status-hero').innerHTML = html`
+        <span class="status-mark" style="--tone: ${mark.tone}">${icon(mark.glyph)}</span>
+        <h1 class="text-3xl font-semibold tracking-tight">${mark.title}</h1>
+        <p class="measure text-muted">${headline()}</p>`;
     const open = booking.status === 'pending' || booking.status === 'confirmed';
     const upcoming = new Date(booking.starts_at) > new Date();
     const depositDue = booking.paid_minor === 0 && booking.deposit_minor > 0 && booking.deposit_minor < booking.outstanding_minor;
@@ -47,7 +76,7 @@ function render() {
             <div><dt class="label">${t("With")}</dt><dd class="font-semibold">${booking.employee ?? t('Any specialist')}</dd></div>
             <div><dt class="label">${t("At")}</dt><dd class="font-semibold">${booking.branch.name}</dd><dd class="text-muted">${booking.branch.address ?? ''}</dd></div>
         </dl>
-        <p class="font-semibold">${headline()}</p>`;
+        `;
 
     $('summary-foot').innerHTML = html`
         <dl class="grid gap-1 text-sm">
@@ -59,6 +88,8 @@ function render() {
                 <dd class="tabular-nums text-lg font-bold">${open ? html`${money(booking.outstanding_minor, booking.currency)} <span class="label">${t('to pay')}</span>` : ''}</dd></div>
         </dl>
         <div id="action-error" class="notice notice-bad" role="alert" hidden></div>
+        ${open && upcoming && !moving && !confirmingCancel && html`
+            <a class="btn btn-primary" href="${calendarFile()}" download="broner-${reference.slice(0, 8)}.ics">${icon('calendar')}${t('Add to calendar')}</a>`}
         ${open && booking.online_payments && booking.outstanding_minor > 0 && html`
             <div class="grid gap-2">
                 ${depositDue && html`<button class="btn btn-primary" data-pay="deposit">${t('Pay deposit :amount', { amount: money(booking.deposit_minor, booking.currency) })}</button>`}

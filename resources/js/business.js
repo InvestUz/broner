@@ -2,18 +2,20 @@
  * Public business page: pick a service, place, specialist, day and time,
  * then book. All data and every rule come from /api/v1/public.
  */
-import { act, api, clock, html, money, t } from './lib.js';
+import { act, api, clock, html, icon, money, t } from './lib.js';
 
 const root = document.getElementById('business');
 const org = root.dataset.org;
 const $ = (id) => document.getElementById(id);
 
-const state = { catalog: null, serviceId: null, branchId: null, employeeId: null, date: null, slot: null, slots: null, slotsError: null };
+const state = { catalog: null, serviceId: null, branchId: null, employeeId: null, date: null, slot: null, slots: null, slotsError: null, step: 1 };
+const phone = window.matchMedia('(max-width: 1023px)');
 let time;
 
 const service = () => state.catalog.services.find((s) => s.id === state.serviceId);
 const branch = () => state.catalog.branches.find((b) => b.id === state.branchId);
 const employee = () => state.catalog.employees.find((e) => e.id === state.employeeId);
+const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join('');
 const employeesHere = () => state.catalog.employees.filter((e) => e.branch_id === state.branchId);
 
 function render() {
@@ -22,9 +24,10 @@ function render() {
 
     $('services').innerHTML = catalog.services.length
         ? html`${catalog.services.map((s) => html`
-            <button type="button" class="choice" data-pick="serviceId" data-id="${s.id}" aria-pressed="${String(s.id === state.serviceId)}">
-                <span class="font-semibold">${s.name}</span>
-                <span class="text-muted">${s.duration_minutes} ${t('min')} · ${money(s.price_minor, currency)}</span>
+            <button type="button" class="row-choice" data-pick="serviceId" data-id="${s.id}" aria-pressed="${String(s.id === state.serviceId)}">
+                <span class="grid min-w-0"><span class="font-semibold">${s.name}</span><span class="label">${s.duration_minutes} ${t('min')}</span></span>
+                <span class="font-semibold tabular-nums whitespace-nowrap">${money(s.price_minor, currency)}</span>
+                <span class="tick">${icon('check')}</span>
             </button>`)}`
         : html`<p class="text-muted">${t("This business has not published any services yet.")}</p>`;
 
@@ -39,14 +42,15 @@ function render() {
         ? ''
         : employeesHere().length
             ? html`${employeesHere().map((e) => html`
-                <button type="button" class="choice" data-pick="employeeId" data-id="${e.id}" aria-pressed="${String(e.id === state.employeeId)}">
-                    <span class="font-semibold">${e.name}</span>
+                <button type="button" class="person-choice" data-pick="employeeId" data-id="${e.id}" aria-pressed="${String(e.id === state.employeeId)}">
+                    <span class="person person-lg">${initials(e.name)}</span>
+                    <span class="w-full text-balance leading-snug">${e.name}</span>
                 </button>`)}`
             : html`<p class="col-span-full text-muted">${t("Nobody takes bookings at this place yet. Choose another one.")}</p>`;
 
     $('step-when').hidden = !state.employeeId;
     $('days').innerHTML = html`${time.upcomingDays(7).map((d) => html`
-        <button type="button" class="choice min-w-18 justify-items-center" data-pick="date" data-id="${d.key}" aria-pressed="${String(d.key === state.date)}">
+        <button type="button" class="choice day-chip min-w-18 justify-items-center" data-pick="date" data-id="${d.key}" aria-pressed="${String(d.key === state.date)}">
             <span class="label">${d.weekday}</span>
             <span class="tabular-nums text-xl font-bold">${d.dayOfMonth}</span>
             <span class="label">${d.month}</span>
@@ -64,6 +68,47 @@ function render() {
 
     $('step-you').hidden = !state.slot;
     renderTicket(currency);
+    renderSteps(currency);
+}
+
+/** How far the customer may go: a step opens once everything before it is chosen. */
+function reachable() {
+    if (!state.serviceId) return 1;
+    if (!state.employeeId) return 2;
+    if (!state.slot) return 3;
+    return 4;
+}
+
+const STEP_LABELS = () => [t('Service'), t('Specialist'), t('Time'), t('Contacts')];
+
+/** Phone layout: one step on screen, a stepper above it and the next action at the bottom. */
+function renderSteps(currency) {
+    state.step = Math.min(state.step, reachable());
+    root.querySelectorAll('ol > li[data-step]').forEach((li) => li.classList.toggle('max-lg:hidden', Number(li.dataset.step) !== state.step));
+    $('summary').classList.toggle('max-lg:hidden', state.step !== 4);
+
+    $('stepper').innerHTML = html`${STEP_LABELS().map((label, i) => {
+        const n = i + 1;
+        const status = n < state.step ? 'done' : n === state.step ? 'current' : 'todo';
+        return html`<li><button type="button" data-goto="${n}" data-state="${status}" ${n > reachable() ? 'disabled' : ''} ${n === state.step ? 'aria-current="step"' : ''}>
+            <span class="dot">${status === 'done' ? icon('check') : n}</span><span>${label}</span></button></li>`;
+    })}`;
+
+    const chosen = service();
+    const parts = [chosen?.name, employee()?.name, state.slot ? `${time.day(state.slot)} ${time.time(state.slot)}` : null, chosen ? money(chosen.price_minor, currency) : null].filter(Boolean);
+    const bookable = state.catalog.accepting_bookings && state.catalog.services.length > 0;
+    $('mobile-bar').hidden = !bookable;
+    $('stepper').hidden = !bookable;
+    $('bar-summary').textContent = parts.length ? parts.join(' · ') : t('Choose a service to start.');
+    $('bar-back').hidden = state.step === 1;
+    $('bar-next').textContent = state.step === 4 ? t('Book this visit') : t('Continue');
+    $('bar-next').disabled = state.step < 4 && reachable() <= state.step;
+}
+
+function goTo(step) {
+    state.step = Math.max(1, Math.min(step, reachable()));
+    render();
+    if (phone.matches) $('stepper').scrollIntoView({ block: 'start' });
 }
 
 function renderTicket(currency) {
@@ -124,18 +169,27 @@ function pick(field, value) {
 }
 
 root.addEventListener('click', (event) => {
+    const stepButton = event.target.closest('[data-goto]');
+    if (stepButton) {
+        goTo(Number(stepButton.dataset.goto));
+        return;
+    }
     const button = event.target.closest('[data-pick]');
     if (!button) return;
     const { pick: field, id } = button.dataset;
     pick(field, field === 'date' || field === 'slot' ? id : Number(id));
 });
 
-$('book').addEventListener('click', () => {
+$('bar-back').addEventListener('click', () => goTo(state.step - 1));
+$('bar-next').addEventListener('click', () => (state.step === 4 ? book($('bar-next')) : goTo(state.step + 1)));
+$('book').addEventListener('click', () => book($('book')));
+
+function book(button) {
     const form = $('details');
     const notice = $('book-error');
     if (!form.reportValidity()) return;
 
-    act($('book'), async () => {
+    act(button, async () => {
         const { booking } = await api(`public/${org}/bookings`, {
             method: 'POST',
             body: {
@@ -151,9 +205,12 @@ $('book').addEventListener('click', () => {
         window.location.assign(`/booking/${booking.reference}`);
     }, notice).then(() => {
         // Someone else took the time while this person was typing: show what is free now.
-        if (!notice.hidden && state.date) loadSlots();
+        if (!notice.hidden && state.date) {
+            loadSlots();
+            if (phone.matches) goTo(3);
+        }
     });
-});
+}
 
 api(`public/${org}/catalog`)
     .then((catalog) => {
@@ -165,7 +222,9 @@ api(`public/${org}/catalog`)
             document.querySelector('#business aside').hidden = true;
         }
         time = clock(catalog.organization.timezone);
-        $('places').innerHTML = html`${catalog.branches.map((b) => html`<li>${b.name}${b.address ? `, ${b.address}` : ''} · ${b.opens_at}–${b.closes_at}</li>`)}`;
+        $('places').innerHTML = html`${catalog.branches.map((b) => html`<li class="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span class="inline-flex items-center gap-1.5">${icon('map-pin')}${b.name}${b.address ? `, ${b.address}` : ''}</span>
+            <span class="inline-flex items-center gap-1.5 tabular-nums">${icon('clock')}${b.opens_at}–${b.closes_at}</span></li>`)}`;
         render();
     })
     .catch((error) => {
