@@ -3,7 +3,7 @@
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <meta name="theme-color" content="#0b7a5c">
+        <meta name="theme-color" content="#120f17">
         <title>@yield('title', 'Broner') · Broner</title>
         <link rel="icon" type="image/svg+xml" href="/brand/broner-mark.svg">
         @php($messages = is_file(lang_path(app()->getLocale().'.json')) ? json_decode(file_get_contents(lang_path(app()->getLocale().'.json')), true) : [])

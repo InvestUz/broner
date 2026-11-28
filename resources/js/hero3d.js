@@ -1,14 +1,15 @@
 /*
- * The start page's 3D scene: two rings of time slots turning slowly behind
- * the product, like a clock face of bookings. Every moment a free slot is
- * taken and lights up in the brand colour, the way a day fills in Broner.
+ * The start page's 3D scene: two rings of glass time slots turning slowly
+ * behind the product, like a clock face of bookings. Every moment a free
+ * slot is taken and lights up orange, the way a day fills in Broner; a few
+ * glow violet while they wait for approval.
  *
  * Loaded only on wide screens with WebGL. Pauses when off screen or in a
  * background tab; draws one still frame when the person prefers less motion.
  */
 import {
     Color, DirectionalLight, Group, HemisphereLight, InstancedMesh, MathUtils, MeshStandardMaterial, Object3D,
-    PerspectiveCamera, PMREMGenerator, Scene, WebGLRenderer,
+    PerspectiveCamera, PMREMGenerator, PointLight, Scene, WebGLRenderer,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -18,7 +19,7 @@ const css = (name, fallback) => getComputedStyle(document.documentElement).getPr
 /** One ring of slot tiles around the centre, each tile with its own colour and pop. */
 function makeRing({ count, radius, size, palette, bookedShare }) {
     const geometry = new RoundedBoxGeometry(size[0], size[1], size[2], 3, Math.min(size[1], size[2]) * 0.35);
-    const material = new MeshStandardMaterial({ roughness: 0.42, metalness: 0.05 });
+    const material = new MeshStandardMaterial({ roughness: 0.22, metalness: 0.15, transparent: true, opacity: 0.88 });
     const mesh = new InstancedMesh(geometry, material, count);
     const tiles = Array.from({ length: count }, (_, i) => {
         const booked = Math.random() < bookedShare;
@@ -64,7 +65,7 @@ export function mount(stage) {
     const pmrem = new PMREMGenerator(renderer);
     const environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = environment;
-    scene.environmentIntensity = 0.55;
+    scene.environmentIntensity = 0.9;
 
     const camera = new PerspectiveCamera(35, 1, 0.1, 100);
     camera.position.set(0, 0, 13);
@@ -74,11 +75,15 @@ export function mount(stage) {
     sun.position.set(4, 7, 9);
     scene.add(sun);
 
-    const brand = new Color(css('--color-brand', '#0b7a5c'));
+    const brand = new Color(css('--color-brand', '#f97316'));
+    const glow = new PointLight('#f97316', 40, 18);
+    glow.position.set(-2.5, -2, 4);
+    scene.add(glow);
+
     const palette = {
-        free: new Color(css('--color-surface', '#ffffff')).lerp(new Color('#dfe5e2'), 0.55),
+        free: new Color('#3b3447'),
         booked: brand,
-        wait: new Color(css('--color-amber', '#b54708')).lerp(new Color('#ffffff'), 0.35),
+        wait: new Color(css('--color-violet', '#8b5cf6')),
     };
 
     const dial = new Group();

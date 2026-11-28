@@ -2,39 +2,36 @@
 
 @section('title', $organization->name)
 
-@section('account-actions')
-    <a href="{{ route('staff.password') }}" class="btn btn-small" aria-label="{{ __('Password') }}"><x-icon name="lock" /></a>
-    <form method="POST" action="{{ route('staff.logout') }}">
-        @csrf
-        <button class="btn btn-small" aria-label="{{ __('Sign out') }}"><x-icon name="log-out" /></button>
-    </form>
+@php
+    $orgInitials = collect(preg_split('/\s+/u', trim($organization->name)))->take(2)->map(fn ($part) => Str::upper(Str::substr($part, 0, 1)))->join('');
+    $userInitials = collect(preg_split('/\s+/u', trim($workspace['userName'])))->take(2)->map(fn ($part) => Str::upper(Str::substr($part, 0, 1)))->join('');
+@endphp
+
+@section('rail-top')
+    <a href="{{ route('staff.index') }}" class="rail-logo" title="{{ __('Choose a workspace') }}" aria-label="{{ $organization->name }} · {{ __('Choose a workspace') }}">{{ $orgInitials }}</a>
 @endsection
 
-@section('sidebar')
-    <a href="{{ route('staff.index') }}" class="org-switch" title="{{ __('Choose a workspace') }}">
-        <span class="avatar avatar-brand size-9 text-base" aria-hidden="true">{{ Str::upper(Str::substr($organization->name, 0, 1)) }}</span>
-        <span class="grid min-w-0 leading-tight">
-            <span class="truncate font-semibold">{{ $organization->name }}</span>
-            <span class="label truncate">{{ __(ucfirst($workspace['role'])) }}</span>
-        </span>
-    </a>
-    <nav id="tabs" role="tablist" class="side-nav" aria-label="{{ __('Sections') }}"></nav>
-@endsection
-
-@section('account')
-    <div class="flex items-center gap-3">
-        <span class="person" aria-hidden="true">{{ collect(explode(' ', $workspace['userName']))->take(2)->map(fn ($part) => Str::upper(Str::substr($part, 0, 1)))->join('') }}</span>
-        <span class="grid min-w-0 leading-tight">
-            <span class="truncate font-semibold">{{ $workspace['userName'] }}</span>
-            <span class="label">{{ __(ucfirst($workspace['role'])) }}</span>
-        </span>
+@section('topbar')
+    <div class="flex min-w-0 items-baseline gap-3">
+        <span id="clock" class="clock">--:--</span>
+        <span id="clock-day" class="truncate text-muted max-sm:hidden"></span>
     </div>
-    <div class="flex gap-1">
-        <a href="{{ route('staff.password') }}" class="btn btn-small grow"><x-icon name="lock" />{{ __('Password') }}</a>
-        <form method="POST" action="{{ route('staff.logout') }}">
-            @csrf
-            <button class="btn btn-small" aria-label="{{ __('Sign out') }}"><x-icon name="log-out" /></button>
-        </form>
+    <span class="chip max-md:hidden"><span class="status-dot" aria-hidden="true"></span>{{ $organization->name }}</span>
+
+    <div class="ml-auto flex items-center gap-2">
+        <x-lang class="max-sm:hidden" />
+        <div class="account">
+            <span class="account-avatar" aria-hidden="true">{{ $userInitials }}</span>
+            <span class="grid min-w-0 leading-tight max-sm:hidden">
+                <span class="truncate font-bold">{{ $workspace['userName'] }}</span>
+                <span class="label truncate">{{ __(ucfirst($workspace['role'])) }} · {{ $organization->name }}</span>
+            </span>
+            <a href="{{ route('staff.password') }}" class="icon-btn" aria-label="{{ __('Password') }}" title="{{ __('Password') }}"><x-icon name="lock" /></a>
+            <form method="POST" action="{{ route('staff.logout') }}">
+                @csrf
+                <button class="icon-btn" aria-label="{{ __('Sign out') }}" title="{{ __('Sign out') }}"><x-icon name="log-out" /></button>
+            </form>
+        </div>
     </div>
 @endsection
 

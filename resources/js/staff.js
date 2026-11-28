@@ -50,10 +50,10 @@ function toMinor(text) {
 }
 
 const empty = (text) => html`<p class="text-muted">${text}</p>`;
-/** The section heading: a small line above, the title, and actions on the right. */
-const pageHead = (title, { kicker = '', actions = '' } = {}) => html`
+/** The section heading: a small line above, the title, a line under it, and actions on the right. */
+const pageHead = (title, { kicker = '', sub = '', actions = '' } = {}) => html`
     <header class="page-head">
-        <div class="grid gap-0.5">${kicker && html`<span class="label">${kicker}</span>`}<h1>${title}</h1></div>
+        <div class="grid gap-1">${kicker && html`<span class="eyebrow">${kicker}</span>`}<h1>${title}</h1>${sub && html`<p class="text-lg text-muted">${sub}</p>`}</div>
         ${actions && html`<div class="flex flex-wrap items-center gap-2">${actions}</div>`}
     </header>`;
 const initials = (name) => (name ?? '?').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join('');
@@ -130,68 +130,148 @@ function visitRow(visit, deciding) {
         </li>`;
 }
 
-/** Three figures for the chosen day, from the same visits listed below. */
-function dayTotals(visits) {
-    const live = visits.filter((v) => v.status !== 'cancelled');
+/** Who appears on the day's schedule: the people this person plans for, plus anyone with a visit that day. */
+function dayPeople(visits) {
+    const people = role === 'employee' ? catalog.employees.filter((e) => e.id === membershipId) : [...myEmployees()];
+    visits.forEach((v) => {
+        if (!people.some((p) => p.id === v.employee_id)) people.push({ id: v.employee_id, name: v.employee ?? t('Unassigned'), branch_id: v.branch_id });
+    });
+    return people;
+}
+
+const hoursOf = (branch) => {
+    const toMinute = (hhmm, fallback) => (hhmm ? Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5)) : fallback);
+    return [toMinute(branch?.opens_at, 9 * 60), toMinute(branch?.closes_at, 18 * 60)];
+};
+
+/** A small clock whose hands point at a time of day. */
+function miniClock(minuteOfTheDay) {
+    const minute = minuteOfTheDay % 60;
+    const hour = (minuteOfTheDay / 60) % 12;
+    const hand = (turn, length, width) => {
+        const angle = turn * Math.PI * 2;
+        return html`<line x1="50" y1="50" x2="${(50 + Math.sin(angle) * length).toFixed(1)}" y2="${(50 - Math.cos(angle) * length).toFixed(1)}" stroke-width="${width}" />`;
+    };
+    return html`<svg class="mini-clock" viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="52" r="44" class="mini-clock-shadow" />
+        <circle cx="50" cy="50" r="44" class="mini-clock-rim" />
+        <circle cx="50" cy="50" r="35" class="mini-clock-face" />
+        ${Array.from({ length: 12 }, (_, i) => {
+            const a = (i / 12) * Math.PI * 2;
+            const inner = i % 3 === 0 ? 24 : 27;
+            return html`<line class="mini-clock-tick" x1="${(50 + Math.sin(a) * inner).toFixed(1)}" y1="${(50 - Math.cos(a) * inner).toFixed(1)}" x2="${(50 + Math.sin(a) * 30).toFixed(1)}" y2="${(50 - Math.cos(a) * 30).toFixed(1)}" />`;
+        })}
+        <g class="mini-clock-hands">${hand(hour / 12, 17, 5)}${hand(minute / 60, 25, 3.5)}</g>
+        <circle cx="50" cy="50" r="4" class="mini-clock-pin" />
+    </svg>`;
+}
+
+/** Takings, occupancy, what waits for a decision, and the next visit: the day at a glance. */
+function dayBento(day) {
+    const live = day.appointments.filter((v) => v.status !== 'cancelled');
     const expected = live.reduce((sum, v) => sum + v.total_minor, 0);
     const taken = live.reduce((sum, v) => sum + (v.total_minor - v.outstanding_minor), 0);
-    const waiting = live.filter((v) => v.status === 'pending').length;
 
-    return html`<div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        ${stat(t('Visits'), live.length)}
-        ${stat(t('Expected takings'), cash(expected))}
-        ${stat(t('Paid so far'), cash(taken))}
-        ${stat(t('Not confirmed yet'), waiting)}
+    // Occupancy: booked minutes against each person's opening hours that day.
+    const people = dayPeople(day.appointments);
+    const capacity = people.reduce((sum, p) => {
+        const [opens, closes] = hoursOf(catalog.branches.find((b) => b.id === p.branch_id) ?? catalog.branches[0]);
+        return sum + Math.max(closes - opens, 0);
+    }, 0);
+    const booked = live.reduce((sum, v) => sum + Math.max((minuteOfDay(v.ends_at) || 24 * 60) - minuteOfDay(v.starts_at), 0), 0);
+    const occupancy = capacity ? Math.min(Math.round((booked / capacity) * 100), 100) : 0;
+    const ARC = 157.08; // half a circle of radius 50
+
+    const isToday = state.date === time.dateKey();
+    const nowIso = new Date().toISOString();
+    const upcoming = live.filter((v) => ['pending', 'confirmed'].includes(v.status) && (!isToday || v.starts_at > nowIso));
+    const next = upcoming.sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0];
+
+    return html`<div class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <section class="panel grid content-start gap-3">
+            <h2>${t('Takings')}</h2>
+            <span class="stat-value">${cash(expected)}</span>
+            <div class="meter" role="img" aria-label="${t('paid so far')} ${cash(taken)}"><span style="width: ${expected ? Math.round((taken / expected) * 100) : 0}%"></span></div>
+            <span class="text-muted">${cash(taken)} ${t('paid so far')}</span>
+        </section>
+
+        <section class="panel grid content-start gap-2">
+            <h2>${t('Occupancy')}</h2>
+            <svg class="gauge" viewBox="0 0 120 70" role="img" aria-label="${occupancy}%">
+                <path d="M10 62 A50 50 0 0 1 110 62" class="gauge-track" />
+                <path d="M10 62 A50 50 0 0 1 110 62" class="gauge-fill" style="stroke-dasharray: ${(occupancy / 100) * ARC} ${ARC}" />
+            </svg>
+            <span class="stat-value -mt-10 text-center">${occupancy}%</span>
+            <span class="text-center text-muted">${t('of working hours booked')}</span>
+        </section>
+
+        <section class="panel grid content-start gap-3">
+            <div class="flex items-center justify-between gap-3"><h2>${t('Waiting')}</h2>${day.awaiting_approval.length > 0 && html`<span class="count">${day.awaiting_approval.length}</span>`}</div>
+            ${day.awaiting_approval.length
+                ? html`<ul class="grid gap-3">${day.awaiting_approval.slice(0, 3).map((v) => html`
+                    <li class="flex items-center gap-3">
+                        <span class="person">${initials(v.customer.name)}</span>
+                        <span class="grid min-w-0 grow leading-tight"><span class="truncate font-semibold">${v.customer.name}</span><span class="label truncate">${v.service} · ${time.day(v.starts_at)} ${time.time(v.starts_at)}</span></span>
+                        <button class="round-btn round-btn-yes" data-action="decide" data-ref="${v.reference}" data-decision="approve" aria-label="${t('Approve')}">${icon('check')}</button>
+                        <button class="round-btn" data-action="decide" data-ref="${v.reference}" data-decision="reject" aria-label="${t('Reject')}">×</button>
+                    </li>`)}</ul>`
+                : empty(t('Nothing is waiting for you.'))}
+        </section>
+
+        <section class="panel grid content-start justify-items-center gap-2 text-center">
+            ${miniClock(next ? minuteOfDay(next.starts_at) : minuteOfDay(nowIso))}
+            <h2>${t('Next visit')}</h2>
+            ${next
+                ? html`<span class="pill-accent">${time.time(next.starts_at)} · ${next.customer.name}</span><span class="label">${next.service}${manages && next.employee ? ` · ${next.employee}` : ''}</span>`
+                : empty(t('No more visits today.'))}
+        </section>
     </div>`;
 }
 
 /**
- * The chosen day as a schedule: one column per specialist, one row per hour,
- * each visit a block at its time. A block opens the visit in the list.
+ * The chosen day as a timeline: one row per specialist, hours running left to
+ * right, each visit a soft block coloured by its service. A block opens the
+ * visit in the list.
  */
-function dayCalendar(visits) {
-    const people = role === 'employee' ? catalog.employees.filter((e) => e.id === membershipId) : [...myEmployees()];
-    visits.forEach((v) => {
-        if (!people.some((p) => p.id === v.employee_id)) people.push({ id: v.employee_id, name: v.employee ?? t('Unassigned') });
-    });
+function dayTimeline(visits) {
+    const people = dayPeople(visits);
     if (!people.length) return empty(t('Add a service and an employee in Admin before taking bookings.'));
 
-    const hourOf = (hhmm, fallback) => (hhmm ? Number(hhmm.slice(0, 2)) : fallback);
-    const branches = catalog.branches.length ? catalog.branches : [{}];
-    let first = Math.min(...branches.map((b) => hourOf(b.opens_at, 9)));
-    let last = Math.max(...branches.map((b) => hourOf(b.closes_at, 18) + (b.closes_at?.slice(3, 5) > '00' ? 1 : 0)));
+    const branches = catalog.branches.length ? catalog.branches : [null];
+    let first = Math.floor(Math.min(...branches.map((b) => hoursOf(b)[0])) / 60);
+    let last = Math.ceil(Math.max(...branches.map((b) => hoursOf(b)[1])) / 60);
     visits.forEach((v) => {
         first = Math.min(first, Math.floor(minuteOfDay(v.starts_at) / 60));
         last = Math.max(last, Math.ceil(minuteOfDay(v.ends_at) / 60) || 24);
     });
     if (last <= first) last = first + 1;
 
-    const HOUR = 80; // px, matches --hour: 5rem in .cal
-    const top = (minute) => ((minute - first * 60) / 60) * HOUR;
+    const HOUR = 140; // px for one hour
+    const left = (minute) => ((minute - first * 60) / 60) * HOUR;
+    const width = (last - first) * HOUR;
     const hours = Array.from({ length: last - first + 1 }, (_, i) => first + i);
     const now = minuteOfDay(new Date().toISOString());
-    let order = 0;
     const showNow = state.date === time.dateKey() && now >= first * 60 && now <= last * 60;
+    const TONES = ['orange', 'violet', 'teal'];
+    let order = 0;
 
-    return html`<div class="cal-scroll">
-        <div class="cal" style="--cols: ${people.length}">
-            <div></div>
-            ${people.map((p) => html`<div class="cal-head"><span class="person">${initials(p.name)}</span><span class="truncate">${p.name}</span></div>`)}
-        </div>
-        <div class="cal relative" style="--cols: ${people.length}; height: ${(last - first) * HOUR}px">
-            <div class="cal-hours">${hours.slice(1, -1).map((h) => html`<span style="top: ${(h - first) * HOUR}px">${String(h).padStart(2, '0')}:00</span>`)}</div>
-            ${people.map((p) => html`<div class="cal-col">
-                ${visits.filter((v) => v.employee_id === p.id).map((v) => {
-                    const start = minuteOfDay(v.starts_at);
-                    const height = Math.max(top(minuteOfDay(v.ends_at) || 24 * 60) - top(start) - 3, 26);
-                    return html`<button type="button" class="cal-event" data-action="visit-focus" data-ref="${v.reference}" data-status="${v.status}" style="top: ${top(start) + 1}px; height: ${height}px; --i: ${order++}">
-                        <span class="font-semibold tabular-nums">${time.time(v.starts_at)}–${time.time(v.ends_at)}</span>
-                        <span class="truncate">${v.service}</span>
-                        <span class="truncate text-muted">${v.customer.name}</span>
-                    </button>`;
-                })}
+    return html`<div class="tl-scroll">
+        <div class="tl" style="--hour: ${HOUR}px; width: calc(var(--tl-person) + ${width}px)">
+            <div class="tl-hours" style="width: ${width}px">${hours.map((h) => html`<span style="left: ${(h - first) * HOUR}px">${String(h).padStart(2, '0')}:00</span>`)}</div>
+            ${people.map((p) => html`<div class="tl-row">
+                <div class="tl-person"><span class="person">${initials(p.name)}</span><span class="truncate">${p.name}</span></div>
+                <div class="tl-track" style="width: ${width}px">
+                    ${visits.filter((v) => v.employee_id === p.id).map((v) => {
+                        const start = minuteOfDay(v.starts_at);
+                        const span = Math.max(left(minuteOfDay(v.ends_at) || 24 * 60) - left(start) - 4, 40);
+                        return html`<button type="button" class="tl-event" data-action="visit-focus" data-ref="${v.reference}" data-status="${v.status}" data-tone="${TONES[v.service_id % TONES.length]}" title="${time.time(v.starts_at)}–${time.time(v.ends_at)} · ${v.service} · ${v.customer.name}" style="left: ${left(start) + 2}px; width: ${span}px; --i: ${order++}">
+                            <span class="tabular-nums">${time.time(v.starts_at)}</span>
+                            <span class="truncate font-semibold">${v.customer.name}</span>
+                        </button>`;
+                    })}
+                </div>
             </div>`)}
-            ${showNow && html`<div class="cal-now" style="top: ${top(now)}px; left: 3.5rem" aria-hidden="true"></div>`}
+            ${showNow && html`<div class="tl-now" style="left: calc(var(--tl-person) + ${left(now)}px)" aria-hidden="true"></div>`}
         </div>
     </div>`;
 }
@@ -207,8 +287,18 @@ async function todayView() {
     const bookable = role === 'employee' ? catalog.employees.filter((e) => e.id === membershipId) : myEmployees();
 
     const isToday = state.date === time.dateKey();
-    const head = pageHead(time.longDay(`${state.date}T12:00:00Z`), {
-        kicker: isToday ? t('Today') : '',
+    const firstName = (workspace.userName ?? '').split(/\s+/)[0];
+    const hour = Number(time.time(new Date().toISOString()).slice(0, 2));
+    const greeting = hour < 12 ? 'Good morning, :name.' : hour < 18 ? 'Good afternoon, :name.' : 'Good evening, :name.';
+    const counts = {
+        visits: day.appointments.filter((v) => v.status !== 'cancelled').length,
+        waiting: day.awaiting_approval.length,
+    };
+    const head = pageHead(isToday ? t(greeting, { name: firstName }) : time.longDay(`${state.date}T12:00:00Z`), {
+        kicker: isToday ? time.longDay(`${state.date}T12:00:00Z`) : '',
+        sub: counts.waiting
+            ? t(isToday ? ':visits visits today, :waiting waiting for approval.' : ':visits visits on this day, :waiting waiting for approval.', counts)
+            : t(isToday ? ':visits visits today.' : ':visits visits on this day.', counts),
         actions: html`
             <div class="flex items-center gap-1">
                 <button class="btn btn-small" data-action="day-shift" data-days="-1" aria-label="${t('Previous day')}">‹</button>
@@ -241,14 +331,10 @@ async function todayView() {
                 </form>`
             : empty(t('Add a service and an employee in Admin before taking bookings.')))}
 
-        ${dayTotals(day.appointments)}
-
-        ${day.awaiting_approval.length > 0 && panel(t('Waiting for your decision'), html`<ul class="grid gap-3">${day.awaiting_approval.map((v) => visitRow(v, true))}</ul>`)}
-
         ${panel(
             isToday ? t('Visits today') : t('Visits'),
             state.layout === 'calendar'
-                ? dayCalendar(day.appointments)
+                ? dayTimeline(day.appointments)
                 : day.appointments.length
                 ? html`<div class="hidden gap-x-4 border-b border-line pb-2 md:grid grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto] label md:grid">
                         <span>${t('Time')}</span><span>${t('Service')}</span><span>${t('Customer')}</span><span>${manages ? t('Employee') : ''}</span><span class="text-right">${t('State')}</span>
@@ -257,6 +343,8 @@ async function todayView() {
                 : empty(t('No visits on this day.')),
             seg,
         )}
+
+        ${dayBento(day)}
 
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
             ${panel(t('My attendance'), html`
@@ -460,11 +548,11 @@ ${due.rows.length > 0 && panel(t('Money to return'), html`
 const admin = createAdmin({ base, org, state, panel, empty, toMinor, me: membershipId });
 const VIEWS = { today: todayView, tasks: tasksView, results: resultsView, team: teamView, money: moneyView, admin: async () => html`${pageHead(t('Admin'))}${await admin.view()}` };
 
-/** The sections in the sidebar (a scrolling row on a phone); drawn once, then only the chosen one changes. */
+/** The sections in the rail (a bar along the bottom on a phone); drawn once, then only the chosen one changes. */
 function renderTabs() {
     const tabs = $('tabs');
     if (!tabs.dataset.ready) {
-        tabs.innerHTML = html`${TABS.map(([key, label]) => html`<button role="tab" class="nav-item" data-tab="${key}">${icon(TAB_ICONS[key])}${label}</button>`)}`;
+        tabs.innerHTML = html`${TABS.map(([key, label]) => html`<button role="tab" class="rail-item" data-tab="${key}">${icon(TAB_ICONS[key])}${label}</button>`)}`;
         tabs.dataset.ready = '1';
     }
     tabs.querySelectorAll('[data-tab]').forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.tab === state.tab)));
@@ -654,6 +742,15 @@ if (workspace.subscription.status === 'suspended') {
 } else if (workspace.subscription.status === 'grace') {
     flash(t('The paid period for this business has ended. Bookings stop soon unless it is paid.'), 'bad');
 }
+
+/** The top bar's clock and date, in the business's time zone. */
+function tickClock() {
+    const now = new Date().toISOString();
+    $('clock').textContent = time.time(now);
+    $('clock-day').textContent = time.longDay(now);
+}
+tickClock();
+setInterval(tickClock, 15_000);
 
 // Branch and employee names come from the same public catalog the booking page uses.
 api(`public/${org.slug}/catalog`)

@@ -28,7 +28,7 @@ function render() {
         ? html`${catalog.services.map((s) => html`
             <button type="button" class="row-choice" data-pick="serviceId" data-id="${s.id}" aria-pressed="${String(s.id === state.serviceId)}" ${just('serviceId', s.id)}>
                 <span class="grid min-w-0"><span class="font-semibold">${s.name}</span><span class="label">${s.duration_minutes} ${t('min')}</span></span>
-                <span class="font-semibold tabular-nums whitespace-nowrap">${money(s.price_minor, currency)}</span>
+                <span class="price whitespace-nowrap">${money(s.price_minor, currency)}</span>
                 <span class="tick">${icon('check')}</span>
             </button>`)}`
         : html`<p class="text-muted">${t("This business has not published any services yet.")}</p>`;
